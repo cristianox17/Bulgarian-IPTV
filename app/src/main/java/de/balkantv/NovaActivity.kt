@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -36,14 +37,12 @@ import de.balkantv.util.NetworkUtils
 /**
  * Dedicated full-screen WebView activity for the official NOVA Bulgaria live player.
  *
- * Improvements for Fire TV Stick 4K:
- * - Built-in Ad Blocker (blocks ad networks, trackers, and VAST/IMA ad scripts).
- * - Uses default WebView layer compositing with window-level hardware acceleration to
- *   prevent the Fire OS WebView solid-blue video surface bug.
- * - Automatically expands the official embedded NOVA player to full-screen TV presentation
- *   and hides surrounding website clutter while loading https://nova.bg/live legitimately.
- * - Auto-hiding top control bar (toggle anytime with DPAD_UP or MENU; BACK returns to Home).
- * - Includes an official-browser fallback ("Im Browser öffnen", e.g. Amazon Silk).
+ * - Opens https://nova.bg/live directly in full-screen TV presentation.
+ * - Keeps top bar hidden by default (press UP or MENU to reveal) so pressing OK/DPAD_CENTER
+ *   immediately taps the embedded player to start playback rather than hitting a UI button.
+ * - Uses InputDevice.SOURCE_TOUCHSCREEN on synthetic center taps so Chromium WebView
+ *   activates the cross-origin player poster / play button reliably, and auto-taps once
+ *   after page load.
  */
 class NovaActivity : ComponentActivity() {
 
@@ -59,6 +58,7 @@ class NovaActivity : ComponentActivity() {
 
     private var customVideoView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var hasAutoTappedCurrentLoad: Boolean = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hideTopBarRunnable = Runnable {
@@ -81,8 +81,9 @@ class NovaActivity : ComponentActivity() {
         configureWebView()
         setupBackNavigation()
 
+        hasAutoTappedCurrentLoad = false
         webView.loadUrl(NetworkUtils.NOVA_LIVE_URL)
-        scheduleHideTopBar(4_500L)
+        webView.requestFocus()
     }
 
     private fun buildLayout() {
@@ -101,7 +102,6 @@ class NovaActivity : ComponentActivity() {
             )
         }
 
-        // Full-screen WebView occupies 100% of the TV viewport
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
             isFocusable = true
@@ -113,7 +113,6 @@ class NovaActivity : ComponentActivity() {
         }
         rootContainer.addView(webView)
 
-        // Clean loading overlay shown until the official NOVA player is expanded fullscreen
         loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -143,7 +142,6 @@ class NovaActivity : ComponentActivity() {
         loadingOverlay.addView(loadingSubtitle)
         rootContainer.addView(loadingOverlay)
 
-        // Error overlay
         errorOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -185,12 +183,14 @@ class NovaActivity : ComponentActivity() {
         errorOverlay.addView(btnRow)
         rootContainer.addView(errorOverlay)
 
-        // Auto-hiding floating TV top bar (toggled with DPAD_UP or MENU)
+        // Hidden by default so OK/DPAD_CENTER immediately activates the video player.
+        // Press DPAD_UP or MENU to reveal this bar.
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(bgSecondary)
             setPadding(dp(24), dp(12), dp(24), dp(12))
+            visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -209,7 +209,7 @@ class NovaActivity : ComponentActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         val subtitleView = TextView(this).apply {
-            text = "OK = Start/Ton · Hoch/Menü = Leiste · Zurück = Startseite"
+            text = "OK = Start/Play · Hoch/Menü = Leiste · Zurück = Startseite"
             setTextColor(textSecondary)
             textSize = 12f
         }
@@ -268,10 +268,6 @@ class NovaActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
-        // NOTE: Do NOT call webView.setLayerType(LAYER_TYPE_HARDWARE, null).
-        // Keeping LAYER_TYPE_NONE with window-level android:hardwareAccelerated="true"
-        // prevents the Fire OS WebView solid-blue video surface rendering bug.
-
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
@@ -333,7 +329,12 @@ class NovaActivity : ComponentActivity() {
                 injectFullscreenPlayerPresentation(view)
                 mainHandler.postDelayed({
                     loadingOverlay.visibility = View.GONE
-                }, 700L)
+                    webView.requestFocus()
+                    if (!hasAutoTappedCurrentLoad) {
+                        hasAutoTappedCurrentLoad = true
+                        simulateCenterTapOnWebView()
+                    }
+                }, 1_100L)
             }
 
             override fun onReceivedError(
@@ -351,33 +352,27 @@ class NovaActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Presents the official embedded NOVA live player container in full-screen TV mode
-     * and hides surrounding website banners/headers/cookie clutter without altering or
-     * scraping any stream URLs.
-     */
     private fun injectFullscreenPlayerPresentation(view: WebView?) {
         val script = """
             (function() {
                 try {
+                    var consentSelectors = ['#didomi-notice-agree-button', 'button[mode="primary"]', '.qc-cmp2-summary-buttons button:last-child'];
+                    consentSelectors.forEach(function(sel) {
+                        var btn = document.querySelector(sel);
+                        if (btn) { try { btn.click(); } catch (e) {} }
+                    });
                     var styleId = 'balkan-tv-fullscreen-style';
                     if (!document.getElementById(styleId)) {
                         var style = document.createElement('style');
                         style.id = styleId;
                         style.textContent = [
                             'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; width: 100vw !important; height: 100vh !important; }',
-                            'header, footer, nav, .leaderboard-mobile, [itemtype*="WPAdBlock"], [id*="cookie"], [class*="cookie"], [id*="didomi"], [class*="didomi"], [class*="qc-cmp"], [class*="banner"] { display: none !important; visibility: hidden !important; }',
+                            'header, footer, nav, .leaderboard-mobile, [itemtype*="WPAdBlock"], [id*="didomi"], [class*="didomi"], [class*="qc-cmp"] { display: none !important; visibility: hidden !important; pointer-events: none !important; }',
                             '[itemprop="video"], .embed-responsive-16by9 { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 2147483646 !important; background: #000 !important; }',
-                            'iframe[title="На живо"], iframe[src*="cdn.bg/live"], [itemprop="video"] iframe { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important; }'
+                            'iframe[title="На живо"], iframe[src*="cdn.bg/live"], [itemprop="video"] iframe { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important; pointer-events: auto !important; }'
                         ].join('\n');
                         document.head.appendChild(style);
                     }
-                    // Dismiss common cookie consent buttons if present so playback isn't blocked
-                    var consentSelectors = ['#didomi-notice-agree-button', 'button[mode="primary"]', '.qc-cmp2-summary-buttons button:last-child'];
-                    consentSelectors.forEach(function(sel) {
-                        var btn = document.querySelector(sel);
-                        if (btn) { try { btn.click(); } catch (e) {} }
-                    });
                 } catch (e) {}
             })();
         """.trimIndent()
@@ -387,8 +382,10 @@ class NovaActivity : ComponentActivity() {
     private fun reloadNova() {
         errorOverlay.visibility = View.GONE
         loadingOverlay.visibility = View.VISIBLE
+        topBar.visibility = View.GONE
+        hasAutoTappedCurrentLoad = false
         webView.loadUrl(NetworkUtils.NOVA_LIVE_URL)
-        scheduleHideTopBar(4_500L)
+        webView.requestFocus()
     }
 
     private fun showTopBarTemporarily() {
@@ -406,9 +403,14 @@ class NovaActivity : ComponentActivity() {
         val cx = webView.width / 2f
         val cy = webView.height / 2f
         if (cx <= 0f || cy <= 0f) return
+        webView.requestFocus()
         val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0)
-        val up = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_UP, cx, cy, 0)
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
+        val up = MotionEvent.obtain(downTime, downTime + 60, MotionEvent.ACTION_UP, cx, cy, 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
         webView.dispatchTouchEvent(down)
         webView.dispatchTouchEvent(up)
         down.recycle()
@@ -435,7 +437,8 @@ class NovaActivity : ComponentActivity() {
 
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
                 if (topBar.visibility != View.VISIBLE && errorOverlay.visibility != View.VISIBLE) {
                     simulateCenterTapOnWebView()
                     return true
@@ -458,6 +461,11 @@ class NovaActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (exitCustomFullscreenView()) {
+                    return
+                }
+                if (topBar.visibility == View.VISIBLE && errorOverlay.visibility != View.VISIBLE) {
+                    topBar.visibility = View.GONE
+                    webView.requestFocus()
                     return
                 }
                 finish()

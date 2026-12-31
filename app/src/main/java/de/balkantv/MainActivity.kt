@@ -22,6 +22,8 @@ import de.balkantv.ui.BalkanTvTheme
 import de.balkantv.ui.ChannelScreen
 import de.balkantv.ui.HomeScreen
 import de.balkantv.ui.SettingsScreen
+import de.balkantv.util.AppUpdater
+import de.balkantv.util.UpdateCheckResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +34,7 @@ data class MainUiState(
     val currentSection: AppSection = AppSection.HOME,
     val channels: List<Channel> = emptyList(),
     val isLoadingPlaylist: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
     val playlistError: String? = null,
     val lastUpdatedMillis: Long? = null,
     val isFullscreen: Boolean = false,
@@ -138,11 +141,13 @@ class MainActivity : ComponentActivity() {
                             favoriteCount = favorites.size,
                             lastUpdatedMillis = state.lastUpdatedMillis,
                             isLoadingPlaylist = state.isLoadingPlaylist,
+                            isCheckingUpdate = state.isCheckingUpdate,
                             statusBanner = state.settingsStatusBanner,
                             playbackSettings = playbackSettings,
                             onNavigate = ::navigateTo,
                             onRefreshPlaylist = { refreshPlaylist(forceRefresh = true, showBanner = true) },
                             onClearFavorites = ::clearFavorites,
+                            onCheckForUpdate = ::checkAndInstallUpdate,
                             onToggleAutoPlayLast = { enabled ->
                                 lifecycleScope.launch {
                                     favoritesRepository.setAutoPlayLastChannel(enabled)
@@ -249,6 +254,71 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             favoritesRepository.clearFavorites()
             _uiState.update { it.copy(settingsStatusBanner = "Alle Favoriten wurden gelöscht.") }
+        }
+    }
+
+    private fun checkAndInstallUpdate() {
+        if (_uiState.value.isCheckingUpdate) return
+        lifecycleScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    settingsStatusBanner = "Suche nach neuer Version auf GitHub …"
+                )
+            }
+            when (val check = AppUpdater.checkForUpdate()) {
+                is UpdateCheckResult.UpToDate -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            settingsStatusBanner = "Du nutzt bereits die neueste Version (v${check.currentVersion})."
+                        )
+                    }
+                }
+
+                is UpdateCheckResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            settingsStatusBanner = check.message
+                        )
+                    }
+                }
+
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update {
+                        it.copy(
+                            settingsStatusBanner = "Neue Version v${check.latestVersion} gefunden – Download läuft …"
+                        )
+                    }
+                    val installResult = AppUpdater.downloadAndInstall(
+                        context = this@MainActivity,
+                        apkUrl = check.apkDownloadUrl,
+                        onProgress = { pct ->
+                            _uiState.update {
+                                it.copy(
+                                    settingsStatusBanner = "Update v${check.latestVersion} wird heruntergeladen ($pct %) …"
+                                )
+                            }
+                        }
+                    )
+                    installResult.onSuccess {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingUpdate = false,
+                                settingsStatusBanner = "Update v${check.latestVersion} heruntergeladen – bitte Installation bestätigen."
+                            )
+                        }
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isCheckingUpdate = false,
+                                settingsStatusBanner = err.message ?: "Update konnte nicht installiert werden."
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

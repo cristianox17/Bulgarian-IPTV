@@ -35,11 +35,13 @@ fun SettingsScreen(
     favoriteCount: Int,
     lastUpdatedMillis: Long?,
     isLoadingPlaylist: Boolean,
+    isCheckingUpdate: Boolean,
     statusBanner: String?,
     playbackSettings: PlaybackSettings,
     onNavigate: (AppSection) -> Unit,
     onRefreshPlaylist: () -> Unit,
     onClearFavorites: () -> Unit,
+    onCheckForUpdate: () -> Unit,
     onToggleAutoPlayLast: (Boolean) -> Unit,
     onToggleAutoRetry: (Boolean) -> Unit
 ) {
@@ -100,6 +102,18 @@ fun SettingsScreen(
                     },
                     actionLabel = if (isLoadingPlaylist) "Lädt …" else "Jetzt aktualisieren",
                     onClick = onRefreshPlaylist,
+                    modifier = Modifier.weight(1f)
+                )
+
+                SettingsActionCard(
+                    title = "App-Update prüfen",
+                    description = if (isCheckingUpdate) {
+                        "Suche oder lade Update herunter …"
+                    } else {
+                        "Prüft auf GitHub nach einer neueren Version und aktualisiert Balkan TV direkt."
+                    },
+                    actionLabel = if (isCheckingUpdate) "Läuft …" else "Auf Update prüfen",
+                    onClick = onCheckForUpdate,
                     modifier = Modifier.weight(1f)
                 )
 
