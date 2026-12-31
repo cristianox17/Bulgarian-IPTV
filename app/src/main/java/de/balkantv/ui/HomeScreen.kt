@@ -138,7 +138,7 @@ fun HomeScreen(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Direkter Zugriff auf den offiziellen NOVA PLAY Webplayer (play.nova.bg/live/nova-play) im Vollbildmodus.",
+                                text = "Direkter Zugriff auf den offiziellen Webplayer unter nova.bg/live im Vollbildmodus.",
                                 color = BalkanColors.TextSecondary,
                                 fontSize = 15.sp
                             )

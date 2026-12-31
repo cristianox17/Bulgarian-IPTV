@@ -160,7 +160,7 @@ class NovaActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }
         val errorHint = TextView(this).apply {
-            text = "Bitte prüfe deine Verbindung oder öffne play.nova.bg/live/nova-play im Fire TV Browser (Amazon Silk). Hinweis: Einzelne Sendungen können rechtlich oder regional eingeschränkt sein."
+            text = "Bitte prüfe deine Verbindung oder öffne nova.bg/live im Fire TV Browser (Amazon Silk). Hinweis: Einzelne Sendungen können rechtlich oder regional eingeschränkt sein."
             setTextColor(textSecondary)
             textSize = 14f
             gravity = Gravity.CENTER
@@ -338,13 +338,11 @@ class NovaActivity : ComponentActivity() {
                 mainHandler.postDelayed({
                     loadingOverlay.visibility = View.GONE
                     webView.requestFocus()
-                    // Re-apply after Next.js client hydration mounts the player
-                    injectFullscreenPlayerPresentation(webView)
                     if (!hasAutoTappedCurrentLoad) {
                         hasAutoTappedCurrentLoad = true
                         simulateCenterTapOnWebView()
                     }
-                }, 2_200L)
+                }, 1_100L)
             }
 
             override fun onReceivedError(
@@ -366,43 +364,22 @@ class NovaActivity : ComponentActivity() {
         val script = """
             (function() {
                 try {
-                    var consentSelectors = [
-                        '#didomi-notice-agree-button',
-                        '#onetrust-accept-btn-handler',
-                        'button[mode="primary"]',
-                        '.qc-cmp2-summary-buttons button:last-child'
-                    ];
+                    var consentSelectors = ['#didomi-notice-agree-button', 'button[mode="primary"]', '.qc-cmp2-summary-buttons button:last-child'];
                     consentSelectors.forEach(function(sel) {
                         var btn = document.querySelector(sel);
                         if (btn) { try { btn.click(); } catch (e) {} }
                     });
-
                     var styleId = 'balkan-tv-fullscreen-style';
                     if (!document.getElementById(styleId)) {
                         var style = document.createElement('style');
                         style.id = styleId;
                         style.textContent = [
                             'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; width: 100vw !important; height: 100vh !important; }',
-                            'header, footer, nav, #mobile-header, [data-testid="tabs-container-testId"], .main-content, .horizontal-list-container { display: none !important; visibility: hidden !important; pointer-events: none !important; }',
-                            '[data-testid="linear-container-testId"], .live-player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 9999 !important; background: #000 !important; }',
-                            '.live-player-container .video-player-wrapper { width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; }',
-                            '.live-player-container video { width: 100% !important; height: 100% !important; object-fit: contain !important; }'
+                            'header, footer, nav, .leaderboard-mobile, [itemtype*="WPAdBlock"], [id*="didomi"], [class*="didomi"], [class*="qc-cmp"] { display: none !important; visibility: hidden !important; pointer-events: none !important; }',
+                            '[itemprop="video"], .embed-responsive-16by9 { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 2147483646 !important; background: #000 !important; }',
+                            'iframe[title="На живо"], iframe[src*="cdn.bg/live"], [itemprop="video"] iframe { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important; pointer-events: auto !important; }'
                         ].join('\n');
                         document.head.appendChild(style);
-                    }
-
-                    // Try clicking a mounted play button or calling video.play() once hydrated
-                    var playBtn = document.querySelector('.live-player-container button[aria-label*="Play"], .live-player-container .vjs-big-play-button, .live-player-container [class*="play"]');
-                    var video = document.querySelector('.live-player-container video, video');
-                    if (video && video.paused) {
-                        var p = video.play();
-                        if (p && typeof p.catch === 'function') {
-                            p.catch(function() {
-                                if (playBtn) { try { playBtn.click(); } catch (e) {} }
-                            });
-                        }
-                    } else if (!video && playBtn) {
-                        try { playBtn.click(); } catch (e) {}
                     }
                 } catch (e) {}
             })();
