@@ -2,7 +2,11 @@ package de.balkantv.ui
 
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +38,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +50,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +68,7 @@ import androidx.media3.ui.PlayerView
 import de.balkantv.model.Channel
 import de.balkantv.player.PlaybackStatus
 import de.balkantv.player.PlayerUiState
+import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -76,109 +90,29 @@ fun ChannelScreen(
     onRefreshPlaylist: () -> Unit
 ) {
     if (isFullscreen) {
-        val exitFullscreenRequester = remember { FocusRequester() }
-        val fsPlayPauseRequester = remember { FocusRequester() }
-
-        LaunchedEffect(Unit) {
-            try {
-                exitFullscreenRequester.requestFocus()
-            } catch (_: Exception) {
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-        ) {
-            VideoSurfaceArea(
-                exoPlayer = exoPlayer,
-                playerState = playerState,
-                onRetryPlayback = onRetryPlayback,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TvFocusableSurface(
-                    onClick = onTogglePlayPause,
-                    modifier = Modifier
-                        .focusRequester(fsPlayPauseRequester)
-                        .focusProperties { right = exitFullscreenRequester },
-                    accentFillWhenFocused = true,
-                    cornerRadius = 10.dp,
-                    normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                ) { isFocused ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (playerState.isPlaying) "Pause" else "Abspielen",
-                            color = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                TvFocusableSurface(
-                    onClick = onToggleFullscreen,
-                    modifier = Modifier
-                        .focusRequester(exitFullscreenRequester)
-                        .focusProperties { left = fsPlayPauseRequester },
-                    accentFillWhenFocused = true,
-                    cornerRadius = 10.dp,
-                    normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                ) { isFocused ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.FullscreenExit,
-                            contentDescription = null,
-                            tint = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Vollbild beenden",
-                            color = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
+        FullscreenPlayerView(
+            exoPlayer = exoPlayer,
+            playerState = playerState,
+            onTogglePlayPause = onTogglePlayPause,
+            onRetryPlayback = onRetryPlayback,
+            onToggleFullscreen = onToggleFullscreen
+        )
         return
     }
 
     // Deterministic Fire TV D-pad focus graph:
     // - Channel list RIGHT -> Player controls (Pause/Abspielen, Neu laden, Merken, Vollbild)
     // - Channel list LEFT or top UP -> Top navigation bar (LIVE TV, NOVA LIVE, FAVORITEN, EINSTELLUNGEN)
-    // - Player controls LEFT (from first button) -> Channel list
+    // - Player controls LEFT (from first button) -> Back to the last focused channel item
     // - Player controls UP -> Top navigation bar
     val topNavRequester = remember { FocusRequester() }
-    val channelListRequester = remember { FocusRequester() }
     val playPauseRequester = remember { FocusRequester() }
     val reloadRequester = remember { FocusRequester() }
     val favoriteRequester = remember { FocusRequester() }
     val fullscreenRequester = remember { FocusRequester() }
 
-    val selectedIndex = remember(channels, playerState.currentChannel?.streamUrl) {
-        val idx = channels.indexOfFirst { it.streamUrl == playerState.currentChannel?.streamUrl }
-        if (idx >= 0) idx else 0
-    }
+    // Keep a stable FocusRequester for the channel list without mutating item modifiers on click
+    var lastFocusedChannelRequester by remember { mutableStateOf<FocusRequester?>(null) }
 
     Column(
         modifier = Modifier
@@ -333,33 +267,59 @@ fun ChannelScreen(
                             itemsIndexed(channels, key = { _, ch -> ch.id }) { index, channel ->
                                 val isSelected = playerState.currentChannel?.streamUrl == channel.streamUrl
                                 val isFav = channel.streamUrl in favoriteUrls
+                                val itemRequester = remember(channel.id) { FocusRequester() }
 
                                 val itemFocusModifier = Modifier
                                     .fillMaxWidth()
-                                    .let { mod ->
-                                        if (index == selectedIndex) {
-                                            mod.focusRequester(channelListRequester)
-                                        } else {
-                                            mod
-                                        }
-                                    }
+                                    .focusRequester(itemRequester)
                                     .focusProperties {
-                                        // Pressing RIGHT always goes directly to player controls
                                         right = playPauseRequester
-                                        // Pressing LEFT goes to top navigation bar
                                         left = topNavRequester
                                         if (index == 0) {
                                             up = topNavRequester
                                         }
                                     }
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (keyEvent.type == KeyEventType.KeyDown) {
+                                            when (keyEvent.key) {
+                                                Key.DirectionRight -> {
+                                                    lastFocusedChannelRequester = itemRequester
+                                                    try {
+                                                        playPauseRequester.requestFocus()
+                                                    } catch (_: Exception) {
+                                                    }
+                                                    true
+                                                }
+
+                                                Key.DirectionLeft -> {
+                                                    lastFocusedChannelRequester = itemRequester
+                                                    try {
+                                                        topNavRequester.requestFocus()
+                                                    } catch (_: Exception) {
+                                                    }
+                                                    true
+                                                }
+
+                                                else -> false
+                                            }
+                                        } else {
+                                            false
+                                        }
+                                    }
 
                                 TvFocusableSurface(
-                                    onClick = { onSelectChannel(channel) },
+                                    onClick = {
+                                        lastFocusedChannelRequester = itemRequester
+                                        onSelectChannel(channel)
+                                    },
                                     selected = isSelected,
                                     cornerRadius = 12.dp,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     modifier = itemFocusModifier
-                                ) {
+                                ) { isFocused ->
+                                    if (isFocused) {
+                                        lastFocusedChannelRequester = itemRequester
+                                    }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -482,9 +442,22 @@ fun ChannelScreen(
                             modifier = Modifier
                                 .focusRequester(playPauseRequester)
                                 .focusProperties {
-                                    left = channelListRequester
+                                    lastFocusedChannelRequester?.let { left = it }
                                     right = reloadRequester
                                     up = topNavRequester
+                                }
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionLeft) {
+                                        lastFocusedChannelRequester?.let {
+                                            try {
+                                                it.requestFocus()
+                                            } catch (_: Exception) {
+                                            }
+                                            true
+                                        } ?: false
+                                    } else {
+                                        false
+                                    }
                                 }
                         )
 
@@ -535,6 +508,137 @@ fun ChannelScreen(
     }
 }
 
+@Composable
+private fun FullscreenPlayerView(
+    exoPlayer: ExoPlayer,
+    playerState: PlayerUiState,
+    onTogglePlayPause: () -> Unit,
+    onRetryPlayback: () -> Unit,
+    onToggleFullscreen: () -> Unit
+) {
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+
+    val containerRequester = remember { FocusRequester() }
+    val exitFullscreenRequester = remember { FocusRequester() }
+    val fsPlayPauseRequester = remember { FocusRequester() }
+
+    // Auto-hide fullscreen buttons after 2 seconds of inactivity
+    LaunchedEffect(controlsVisible, interactionTick) {
+        if (controlsVisible) {
+            try {
+                exitFullscreenRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+            delay(2_000L)
+            controlsVisible = false
+            try {
+                containerRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(containerRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown) {
+                    if (!controlsVisible && keyEvent.key != Key.Back) {
+                        controlsVisible = true
+                        interactionTick++
+                        return@onPreviewKeyEvent true
+                    }
+                    if (controlsVisible) {
+                        interactionTick++
+                    }
+                }
+                false
+            }
+    ) {
+        VideoSurfaceArea(
+            exoPlayer = exoPlayer,
+            playerState = playerState,
+            onRetryPlayback = onRetryPlayback,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(24.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TvFocusableSurface(
+                    onClick = {
+                        interactionTick++
+                        onTogglePlayPause()
+                    },
+                    modifier = Modifier
+                        .focusRequester(fsPlayPauseRequester)
+                        .focusProperties { right = exitFullscreenRequester },
+                    accentFillWhenFocused = true,
+                    cornerRadius = 10.dp,
+                    normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                ) { isFocused ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (playerState.isPlaying) "Pause" else "Abspielen",
+                            color = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                TvFocusableSurface(
+                    onClick = onToggleFullscreen,
+                    modifier = Modifier
+                        .focusRequester(exitFullscreenRequester)
+                        .focusProperties { left = fsPlayPauseRequester },
+                    accentFillWhenFocused = true,
+                    cornerRadius = 10.dp,
+                    normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                ) { isFocused ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.FullscreenExit,
+                            contentDescription = null,
+                            tint = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Vollbild beenden",
+                            color = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun VideoSurfaceArea(
@@ -551,6 +655,10 @@ private fun VideoSurfaceArea(
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     keepScreenOn = true
+                    // Prevent Android PlayerView from stealing D-pad focus from Compose controls
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT

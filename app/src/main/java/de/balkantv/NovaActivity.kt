@@ -20,7 +20,6 @@ import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -32,7 +31,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import de.balkantv.util.AdBlocker
 import de.balkantv.util.NetworkUtils
 
 /**
@@ -136,7 +134,7 @@ class NovaActivity : ComponentActivity() {
             setPadding(0, dp(16), 0, dp(6))
         }
         val loadingSubtitle = TextView(this).apply {
-            text = "Vollbild-Player wird geladen (Ad-Blocker aktiv) …"
+            text = "Vollbild-Player wird geladen …"
             setTextColor(textSecondary)
             textSize = 14f
         }
@@ -205,7 +203,7 @@ class NovaActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val titleView = TextView(this).apply {
-            text = "NOVA · OFFIZIELLER LIVESTREAM (AD-BLOCKER AKTIV)"
+            text = "NOVA · OFFIZIELLER LIVESTREAM"
             setTextColor(textPrimary)
             textSize = 15f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -330,17 +328,6 @@ class NovaActivity : ComponentActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): WebResourceResponse? {
-                val url = request?.url?.toString() ?: return null
-                if (AdBlocker.shouldBlock(url)) {
-                    return AdBlocker.emptyResponse()
-                }
-                return super.shouldInterceptRequest(view, request)
-            }
-
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 injectFullscreenPlayerPresentation(view)
