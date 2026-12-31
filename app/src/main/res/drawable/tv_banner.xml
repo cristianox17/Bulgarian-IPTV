@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep dark TV background -->
+    <path
+        android:fillColor="#090D16"
+        android:pathData="M0,0h320v180h-320z" />
+
+    <!-- Subtle top-right accent glow card -->
+    <path
+        android:fillColor="#111827"
+        android:pathData="M16,16h288a12,12 0 0,1 12,12v124a12,12 0 0,1 -12,12h-288a12,12 0 0,1 -12,-12v-124a12,12 0 0,1 12,-12z" />
+
+    <!-- Accent green vertical bar -->
+    <path
+        android:fillColor="#62D6A5"
+        android:pathData="M34,46h6a3,3 0 0,1 3,3v82a3,3 0 0,1 -3,3h-6a3,3 0 0,1 -3,-3v-82a3,3 0 0,1 3,-3z" />
+
+    <!-- Play triangle icon inside rounded badge -->
+    <path
+        android:fillColor="#20283A"
+        android:pathData="M64,52h68a14,14 0 0,1 14,14v48a14,14 0 0,1 -14,14h-68a14,14 0 0,1 -14,-14v-48a14,14 0 0,1 14,-14z" />
+    <path
+        android:fillColor="#62D6A5"
+        android:pathData="M88,70 L118,90 L88,110 Z" />
+
+    <!-- Bulgarian flag subtle tri-stripe accent bottom-right -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M168,68h110v8h-110z" />
+    <path
+        android:fillColor="#62D6A5"
+        android:pathData="M168,84h110v8h-110z" />
+    <path
+        android:fillColor="#E05252"
+        android:pathData="M168,100h110v8h-110z" />
+</vector>
