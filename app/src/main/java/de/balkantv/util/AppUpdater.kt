@@ -34,8 +34,9 @@ object AppUpdater {
 
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/cristianox17/Bulgarian-IPTV/releases/latest"
-    private const val FALLBACK_APK_URL =
-        "https://github.com/cristianox17/Bulgarian-IPTV/raw/main/releases/Balkan-TV.apk"
+
+    private fun tagPinnedApkUrl(tagName: String): String =
+        "https://raw.githubusercontent.com/cristianox17/Bulgarian-IPTV/$tagName/releases/Balkan-TV.apk"
 
     suspend fun checkForUpdate(
         client: OkHttpClient = NetworkUtils.httpClient,
@@ -45,6 +46,7 @@ object AppUpdater {
             val request = Request.Builder()
                 .url(LATEST_RELEASE_API)
                 .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "BalkanTV/${BuildConfig.VERSION_NAME}")
                 .build()
 
@@ -69,7 +71,9 @@ object AppUpdater {
                     return@withContext UpdateCheckResult.UpToDate(currentVersion)
                 }
 
-                var apkUrl = FALLBACK_APK_URL
+                // Always use the immutable tag-pinned URL so GitHub's 5-minute CDN cache on 'main'
+                // can never serve an older APK and cause an endless update loop.
+                var apkUrl = tagPinnedApkUrl(tagName)
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
@@ -98,6 +102,7 @@ object AppUpdater {
         }
     }
 
+    @Suppress("DEPRECATION")
     suspend fun downloadAndInstall(
         context: Context,
         apkUrl: String,
@@ -128,6 +133,7 @@ object AppUpdater {
 
             val request = Request.Builder()
                 .url(apkUrl)
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "BalkanTV/${BuildConfig.VERSION_NAME}")
                 .build()
 
@@ -158,6 +164,22 @@ object AppUpdater {
                         }
                         output.flush()
                     }
+                }
+            }
+
+            // Guard against installing an identical/older cached APK
+            val archiveInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            if (archiveInfo != null) {
+                val downloadedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    archiveInfo.longVersionCode
+                } else {
+                    archiveInfo.versionCode.toLong()
+                }
+                if (downloadedCode <= BuildConfig.VERSION_CODE.toLong()) {
+                    apkFile.delete()
+                    return@withContext Result.failure(
+                        IllegalStateException("Heruntergeladene Datei ist noch nicht aktualisiert (Build $downloadedCode). Bitte in 1 Minute erneut versuchen.")
+                    )
                 }
             }
 
