@@ -338,11 +338,13 @@ class NovaActivity : ComponentActivity() {
                 mainHandler.postDelayed({
                     loadingOverlay.visibility = View.GONE
                     webView.requestFocus()
+                    // Re-apply after Next.js client hydration mounts the player
+                    injectFullscreenPlayerPresentation(webView)
                     if (!hasAutoTappedCurrentLoad) {
                         hasAutoTappedCurrentLoad = true
                         simulateCenterTapOnWebView()
                     }
-                }, 1_100L)
+                }, 2_200L)
             }
 
             override fun onReceivedError(
@@ -374,22 +376,33 @@ class NovaActivity : ComponentActivity() {
                         var btn = document.querySelector(sel);
                         if (btn) { try { btn.click(); } catch (e) {} }
                     });
+
                     var styleId = 'balkan-tv-fullscreen-style';
                     if (!document.getElementById(styleId)) {
                         var style = document.createElement('style');
                         style.id = styleId;
                         style.textContent = [
                             'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; width: 100vw !important; height: 100vh !important; }',
-                            'header, footer, nav, #mobile-header, [data-testid="tabs-container-testId"], .main-content, .horizontal-list-container, .leaderboard-mobile, [itemtype*="WPAdBlock"], [id*="didomi"], [class*="didomi"], [class*="qc-cmp"], #onetrust-consent-sdk { display: none !important; visibility: hidden !important; pointer-events: none !important; }',
-                            '[data-testid="linear-container-testId"], .live-player-container, .video-player-wrapper, [itemprop="video"], .embed-responsive-16by9 { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 2147483646 !important; background: #000 !important; }',
-                            '.video-player-wrapper video, .live-player-container video, iframe[title="На живо"], iframe[src*="cdn.bg/live"], [itemprop="video"] iframe { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important; pointer-events: auto !important; }'
+                            'header, footer, nav, #mobile-header, [data-testid="tabs-container-testId"], .main-content, .horizontal-list-container { display: none !important; visibility: hidden !important; pointer-events: none !important; }',
+                            '[data-testid="linear-container-testId"], .live-player-container { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 9999 !important; background: #000 !important; }',
+                            '.live-player-container .video-player-wrapper { width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; }',
+                            '.live-player-container video { width: 100% !important; height: 100% !important; object-fit: contain !important; }'
                         ].join('\n');
                         document.head.appendChild(style);
                     }
-                    // Attempt legitimate HTML5 play if a <video> element is already mounted
-                    var video = document.querySelector('.video-player-wrapper video, .live-player-container video, video');
+
+                    // Try clicking a mounted play button or calling video.play() once hydrated
+                    var playBtn = document.querySelector('.live-player-container button[aria-label*="Play"], .live-player-container .vjs-big-play-button, .live-player-container [class*="play"]');
+                    var video = document.querySelector('.live-player-container video, video');
                     if (video && video.paused) {
-                        try { video.play(); } catch (e) {}
+                        var p = video.play();
+                        if (p && typeof p.catch === 'function') {
+                            p.catch(function() {
+                                if (playBtn) { try { playBtn.click(); } catch (e) {} }
+                            });
+                        }
+                    } else if (!video && playBtn) {
+                        try { playBtn.click(); } catch (e) {}
                     }
                 } catch (e) {}
             })();
