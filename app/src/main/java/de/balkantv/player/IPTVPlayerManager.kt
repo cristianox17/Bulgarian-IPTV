@@ -214,34 +214,12 @@ class IPTVPlayerManager(context: Context) {
         }
     }
 
-    private var upscalerEnabled: Boolean = true
-
     init {
         exoPlayer.addListener(playerListener)
-        applyVideoEffects()
     }
 
     fun setAutoRetryEnabled(enabled: Boolean) {
         autoRetryEnabled = enabled
-    }
-
-    fun setUpscalerEnabled(enabled: Boolean) {
-        if (upscalerEnabled == enabled) return
-        upscalerEnabled = enabled
-        applyVideoEffects()
-    }
-
-    private fun applyVideoEffects() {
-        try {
-            val effects = if (upscalerEnabled) {
-                listOf(CasSharpenEffect(sharpness = 0.45f))
-            } else {
-                emptyList()
-            }
-            exoPlayer.setVideoEffects(effects)
-        } catch (_: Exception) {
-            // Gracefully fall back to default hardware scaling if GL effect is unsupported
-        }
     }
 
     fun playChannel(channel: Channel) {

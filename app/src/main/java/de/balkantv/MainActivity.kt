@@ -190,20 +190,6 @@ class MainActivity : ComponentActivity() {
                                     lifecycleScope.launch {
                                         favoritesRepository.setAutoRetryOnError(enabled)
                                     }
-                                },
-                                onToggleUpscaler = { enabled ->
-                                    lifecycleScope.launch {
-                                        favoritesRepository.setUpscalerEnabled(enabled)
-                                        _uiState.update {
-                                            it.copy(
-                                                settingsStatusBanner = if (enabled) {
-                                                    "CAS-Upscaling aktiviert (gilt ab dem nächsten Senderstart)."
-                                                } else {
-                                                    "CAS-Upscaling deaktiviert."
-                                                }
-                                            )
-                                        }
-                                    }
                                 }
                             )
                         }
@@ -256,7 +242,6 @@ class MainActivity : ComponentActivity() {
             favoritesRepository.playbackSettings.collect { settings ->
                 _playbackSettings.value = settings
                 playerManager.setAutoRetryEnabled(settings.autoRetryOnError)
-                playerManager.setUpscalerEnabled(settings.upscalerEnabled)
             }
         }
     }

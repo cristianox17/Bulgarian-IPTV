@@ -21,7 +21,6 @@ private val Context.balkanTvDataStore: DataStore<Preferences> by preferencesData
 data class PlaybackSettings(
     val autoPlayLastChannel: Boolean = true,
     val autoRetryOnError: Boolean = true,
-    val upscalerEnabled: Boolean = true,
     val lastChannelUrl: String? = null
 )
 
@@ -36,7 +35,6 @@ class FavoritesRepository(private val dataStore: DataStore<Preferences>) {
         val FAVORITE_URLS = stringSetPreferencesKey("favorite_channel_urls")
         val AUTO_PLAY_LAST = booleanPreferencesKey("auto_play_last_channel")
         val AUTO_RETRY = booleanPreferencesKey("auto_retry_on_error")
-        val UPSCALER_ENABLED = booleanPreferencesKey("cas_upscaler_enabled")
         val LAST_CHANNEL_URL = stringPreferencesKey("last_channel_url")
     }
 
@@ -54,7 +52,6 @@ class FavoritesRepository(private val dataStore: DataStore<Preferences>) {
             PlaybackSettings(
                 autoPlayLastChannel = prefs[Keys.AUTO_PLAY_LAST] ?: true,
                 autoRetryOnError = prefs[Keys.AUTO_RETRY] ?: true,
-                upscalerEnabled = prefs[Keys.UPSCALER_ENABLED] ?: true,
                 lastChannelUrl = prefs[Keys.LAST_CHANNEL_URL]
             )
         }
@@ -85,12 +82,6 @@ class FavoritesRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setAutoRetryOnError(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.AUTO_RETRY] = enabled
-        }
-    }
-
-    suspend fun setUpscalerEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[Keys.UPSCALER_ENABLED] = enabled
         }
     }
 
