@@ -15,8 +15,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import de.balkantv.model.Channel
 import de.balkantv.util.NetworkUtils
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,8 +45,9 @@ data class PlayerUiState(
 )
 
 /**
- * Manages AndroidX Media3 ExoPlayer lifecycle, per-channel HTTP headers,
- * buffering, HLS/DASH/progressive playback, and German error reporting.
+ * Manages AndroidX Media3 ExoPlayer lifecycle, FFmpeg software audio decoding
+ * (for MP2 / AC-3 / E-AC-3 Bulgarian DVB-IPTV streams), per-channel HTTP headers,
+ * live-window recovery, buffering, and German error reporting.
  */
 @OptIn(UnstableApi::class)
 class IPTVPlayerManager(context: Context) {
@@ -54,19 +57,24 @@ class IPTVPlayerManager(context: Context) {
     private var pendingRetryRunnable: Runnable? = null
 
     private var autoRetryEnabled: Boolean = true
-    private var hasAutoRetriedCurrentChannel: Boolean = false
+    private var autoRetryAttempts: Int = 0
+    private val maxAutoRetries = 2
+
+    private val renderersFactory = DefaultRenderersFactory(appContext)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        .setEnableDecoderFallback(true)
 
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
             15_000, // minBufferMs
-            50_000, // maxBufferMs
-            2_500,  // bufferForPlaybackMs
-            5_000   // bufferForPlaybackAfterRebufferMs
+            60_000, // maxBufferMs
+            2_000,  // bufferForPlaybackMs
+            4_000   // bufferForPlaybackAfterRebufferMs
         )
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext, renderersFactory)
         .setLoadControl(loadControl)
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -114,7 +122,7 @@ class IPTVPlayerManager(context: Context) {
                 }
 
                 Player.STATE_READY -> {
-                    hasAutoRetriedCurrentChannel = false
+                    autoRetryAttempts = 0
                     val playing = exoPlayer.playWhenReady
                     _uiState.update { state ->
                         state.copy(
@@ -128,13 +136,29 @@ class IPTVPlayerManager(context: Context) {
                 }
 
                 Player.STATE_ENDED -> {
-                    _uiState.update { state ->
-                        state.copy(
-                            status = PlaybackStatus.ERROR,
-                            statusMessage = "Stream beendet",
-                            errorMessage = "Dieser Sender ist momentan nicht verfügbar.",
-                            isPlaying = false
-                        )
+                    val currentChannel = _uiState.value.currentChannel
+                    if (autoRetryEnabled && autoRetryAttempts < maxAutoRetries && currentChannel != null) {
+                        autoRetryAttempts++
+                        _uiState.update { state ->
+                            state.copy(
+                                status = PlaybackStatus.CONNECTING,
+                                statusMessage = "Stream wird neu verbunden ($autoRetryAttempts/$maxAutoRetries) …",
+                                errorMessage = null,
+                                isPlaying = false,
+                                autoRetrying = true
+                            )
+                        }
+                        scheduleRetry(currentChannel, delayMs = 2_000L * autoRetryAttempts)
+                    } else {
+                        _uiState.update { state ->
+                            state.copy(
+                                status = PlaybackStatus.ERROR,
+                                statusMessage = "Stream beendet",
+                                errorMessage = "Dieser Sender ist momentan nicht verfügbar.",
+                                isPlaying = false,
+                                autoRetrying = false
+                            )
+                        }
                     }
                 }
             }
@@ -155,19 +179,26 @@ class IPTVPlayerManager(context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // Standard Media3 live-stream recovery when stream falls behind live window
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                exoPlayer.seekToDefaultPosition()
+                exoPlayer.prepare()
+                return
+            }
+
             val currentChannel = _uiState.value.currentChannel
-            if (autoRetryEnabled && !hasAutoRetriedCurrentChannel && currentChannel != null) {
-                hasAutoRetriedCurrentChannel = true
+            if (autoRetryEnabled && autoRetryAttempts < maxAutoRetries && currentChannel != null) {
+                autoRetryAttempts++
                 _uiState.update { state ->
                     state.copy(
                         status = PlaybackStatus.CONNECTING,
-                        statusMessage = "Verbindung wird erneut hergestellt …",
+                        statusMessage = "Verbindung wird erneut hergestellt ($autoRetryAttempts/$maxAutoRetries) …",
                         errorMessage = null,
                         isPlaying = false,
                         autoRetrying = true
                     )
                 }
-                scheduleRetry(currentChannel, delayMs = 2_000L)
+                scheduleRetry(currentChannel, delayMs = 2_000L * autoRetryAttempts)
                 return
             }
 
@@ -193,14 +224,14 @@ class IPTVPlayerManager(context: Context) {
 
     fun playChannel(channel: Channel) {
         cancelPendingRetry()
-        hasAutoRetriedCurrentChannel = false
+        autoRetryAttempts = 0
         startPlayback(channel)
     }
 
     fun retry() {
         val channel = _uiState.value.currentChannel ?: return
         cancelPendingRetry()
-        hasAutoRetriedCurrentChannel = true
+        autoRetryAttempts = maxAutoRetries
         startPlayback(channel)
     }
 
@@ -227,8 +258,15 @@ class IPTVPlayerManager(context: Context) {
             }
 
             val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+
             val mediaItemBuilder = MediaItem.Builder()
                 .setUri(Uri.parse(channel.streamUrl))
+                .setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder()
+                        .setMaxPlaybackSpeed(1.02f)
+                        .build()
+                )
 
             val lowerUrl = channel.streamUrl.substringBefore("?").lowercase()
             when {

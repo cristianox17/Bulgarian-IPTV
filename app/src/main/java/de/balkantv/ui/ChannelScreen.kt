@@ -33,9 +33,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +76,16 @@ fun ChannelScreen(
     onRefreshPlaylist: () -> Unit
 ) {
     if (isFullscreen) {
+        val exitFullscreenRequester = remember { FocusRequester() }
+        val fsPlayPauseRequester = remember { FocusRequester() }
+
+        LaunchedEffect(Unit) {
+            try {
+                exitFullscreenRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -83,7 +98,6 @@ fun ChannelScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Subtle fullscreen exit hint & button at bottom-right
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -93,6 +107,9 @@ fun ChannelScreen(
             ) {
                 TvFocusableSurface(
                     onClick = onTogglePlayPause,
+                    modifier = Modifier
+                        .focusRequester(fsPlayPauseRequester)
+                        .focusProperties { right = exitFullscreenRequester },
                     accentFillWhenFocused = true,
                     cornerRadius = 10.dp,
                     normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
@@ -117,6 +134,9 @@ fun ChannelScreen(
 
                 TvFocusableSurface(
                     onClick = onToggleFullscreen,
+                    modifier = Modifier
+                        .focusRequester(exitFullscreenRequester)
+                        .focusProperties { left = fsPlayPauseRequester },
                     accentFillWhenFocused = true,
                     cornerRadius = 10.dp,
                     normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
@@ -143,6 +163,23 @@ fun ChannelScreen(
         return
     }
 
+    // Deterministic Fire TV D-pad focus graph:
+    // - Channel list RIGHT -> Player controls (Pause/Abspielen, Neu laden, Merken, Vollbild)
+    // - Channel list LEFT or top UP -> Top navigation bar (LIVE TV, NOVA LIVE, FAVORITEN, EINSTELLUNGEN)
+    // - Player controls LEFT (from first button) -> Channel list
+    // - Player controls UP -> Top navigation bar
+    val topNavRequester = remember { FocusRequester() }
+    val channelListRequester = remember { FocusRequester() }
+    val playPauseRequester = remember { FocusRequester() }
+    val reloadRequester = remember { FocusRequester() }
+    val favoriteRequester = remember { FocusRequester() }
+    val fullscreenRequester = remember { FocusRequester() }
+
+    val selectedIndex = remember(channels, playerState.currentChannel?.streamUrl) {
+        val idx = channels.indexOfFirst { it.streamUrl == playerState.currentChannel?.streamUrl }
+        if (idx >= 0) idx else 0
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -150,7 +187,8 @@ fun ChannelScreen(
     ) {
         TvTopNavBar(
             currentSection = section,
-            onNavigate = onNavigate
+            onNavigate = onNavigate,
+            navFocusRequester = topNavRequester
         )
 
         Row(
@@ -159,7 +197,7 @@ fun ChannelScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // LEFT COLUMN: Scrollable channel list (~33% width)
+            // LEFT COLUMN: Scrollable channel list (~34% width)
             Column(
                 modifier = Modifier
                     .weight(0.34f)
@@ -184,14 +222,19 @@ fun ChannelScreen(
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = "${channels.size} Sender",
+                            text = "${channels.size} Sender · Rechts = Steuerung",
                             color = BalkanColors.TextSecondary,
-                            fontSize = 12.sp
+                            fontSize = 11.sp
                         )
                     }
 
                     TvFocusableSurface(
                         onClick = onRefreshPlaylist,
+                        modifier = Modifier.focusProperties {
+                            up = topNavRequester
+                            left = topNavRequester
+                            right = playPauseRequester
+                        },
                         accentFillWhenFocused = true,
                         cornerRadius = 8.dp,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
@@ -291,12 +334,31 @@ fun ChannelScreen(
                                 val isSelected = playerState.currentChannel?.streamUrl == channel.streamUrl
                                 val isFav = channel.streamUrl in favoriteUrls
 
+                                val itemFocusModifier = Modifier
+                                    .fillMaxWidth()
+                                    .let { mod ->
+                                        if (index == selectedIndex) {
+                                            mod.focusRequester(channelListRequester)
+                                        } else {
+                                            mod
+                                        }
+                                    }
+                                    .focusProperties {
+                                        // Pressing RIGHT always goes directly to player controls
+                                        right = playPauseRequester
+                                        // Pressing LEFT goes to top navigation bar
+                                        left = topNavRequester
+                                        if (index == 0) {
+                                            up = topNavRequester
+                                        }
+                                    }
+
                                 TvFocusableSurface(
                                     onClick = { onSelectChannel(channel) },
                                     selected = isSelected,
                                     cornerRadius = 12.dp,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = itemFocusModifier
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -351,7 +413,6 @@ fun ChannelScreen(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Video container
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -417,13 +478,27 @@ fun ChannelScreen(
                         PlayerControlButton(
                             label = if (playerState.isPlaying) "Pause" else "Abspielen",
                             icon = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            onClick = onTogglePlayPause
+                            onClick = onTogglePlayPause,
+                            modifier = Modifier
+                                .focusRequester(playPauseRequester)
+                                .focusProperties {
+                                    left = channelListRequester
+                                    right = reloadRequester
+                                    up = topNavRequester
+                                }
                         )
 
                         PlayerControlButton(
                             label = "Neu laden",
                             icon = Icons.Default.Refresh,
-                            onClick = onRetryPlayback
+                            onClick = onRetryPlayback,
+                            modifier = Modifier
+                                .focusRequester(reloadRequester)
+                                .focusProperties {
+                                    left = playPauseRequester
+                                    right = if (currentChannel != null) favoriteRequester else fullscreenRequester
+                                    up = topNavRequester
+                                }
                         )
 
                         if (currentChannel != null) {
@@ -431,14 +506,27 @@ fun ChannelScreen(
                                 label = if (isFavorite) "Favorit" else "Merken",
                                 icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 highlighted = isFavorite,
-                                onClick = { onToggleFavorite(currentChannel) }
+                                onClick = { onToggleFavorite(currentChannel) },
+                                modifier = Modifier
+                                    .focusRequester(favoriteRequester)
+                                    .focusProperties {
+                                        left = reloadRequester
+                                        right = fullscreenRequester
+                                        up = topNavRequester
+                                    }
                             )
                         }
 
                         PlayerControlButton(
                             label = "Vollbild",
                             icon = Icons.Default.Fullscreen,
-                            onClick = onToggleFullscreen
+                            onClick = onToggleFullscreen,
+                            modifier = Modifier
+                                .focusRequester(fullscreenRequester)
+                                .focusProperties {
+                                    left = if (currentChannel != null) favoriteRequester else reloadRequester
+                                    up = topNavRequester
+                                }
                         )
                     }
                 }
@@ -590,10 +678,12 @@ private fun PlayerControlButton(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     highlighted: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     TvFocusableSurface(
         onClick = onClick,
+        modifier = modifier,
         selected = highlighted,
         accentFillWhenFocused = true,
         cornerRadius = 10.dp,

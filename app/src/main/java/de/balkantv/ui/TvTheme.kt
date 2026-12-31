@@ -32,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -143,7 +145,8 @@ fun TvFocusableSurface(
 fun TvTopNavBar(
     currentSection: AppSection,
     onNavigate: (AppSection) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    navFocusRequester: FocusRequester? = null
 ) {
     Row(
         modifier = modifier
@@ -192,10 +195,18 @@ fun TvTopNavBar(
                 AppSection.FAVORITES,
                 AppSection.SETTINGS
             )
-            navItems.forEach { section ->
+            navItems.forEachIndexed { index, section ->
                 val isSelected = currentSection == section
+                val attachRequester = navFocusRequester != null &&
+                    (isSelected || (currentSection == AppSection.HOME && index == 0))
+                val itemModifier = if (attachRequester && navFocusRequester != null) {
+                    Modifier.focusRequester(navFocusRequester)
+                } else {
+                    Modifier
+                }
                 TvFocusableSurface(
                     onClick = { onNavigate(section) },
+                    modifier = itemModifier,
                     selected = isSelected,
                     accentFillWhenFocused = true,
                     cornerRadius = 10.dp,
