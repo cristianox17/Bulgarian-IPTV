@@ -523,19 +523,28 @@ private fun FullscreenPlayerView(
     val exitFullscreenRequester = remember { FocusRequester() }
     val fsPlayPauseRequester = remember { FocusRequester() }
 
-    // Auto-hide fullscreen buttons after 2 seconds of inactivity
-    LaunchedEffect(controlsVisible, interactionTick) {
+    // Request focus ONLY when visibility actually changes (never on interactionTick,
+    // otherwise pressing Left to Pause would immediately snap focus back to Exit!)
+    LaunchedEffect(controlsVisible) {
         if (controlsVisible) {
+            delay(60L) // allow AnimatedVisibility to attach buttons to the focus tree
             try {
                 exitFullscreenRequester.requestFocus()
             } catch (_: Exception) {
             }
-            delay(2_000L)
-            controlsVisible = false
+        } else {
             try {
                 containerRequester.requestFocus()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    // Auto-hide fullscreen buttons after 2.5 seconds of inactivity (without touching focus)
+    LaunchedEffect(controlsVisible, interactionTick) {
+        if (controlsVisible) {
+            delay(2_500L)
+            controlsVisible = false
         }
     }
 
@@ -552,7 +561,7 @@ private fun FullscreenPlayerView(
                         interactionTick++
                         return@onPreviewKeyEvent true
                     }
-                    if (controlsVisible) {
+                    if (controlsVisible && keyEvent.key != Key.Back) {
                         interactionTick++
                     }
                 }
@@ -585,7 +594,19 @@ private fun FullscreenPlayerView(
                     },
                     modifier = Modifier
                         .focusRequester(fsPlayPauseRequester)
-                        .focusProperties { right = exitFullscreenRequester },
+                        .focusProperties { right = exitFullscreenRequester }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
+                                interactionTick++
+                                try {
+                                    exitFullscreenRequester.requestFocus()
+                                } catch (_: Exception) {
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        },
                     accentFillWhenFocused = true,
                     cornerRadius = 10.dp,
                     normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
@@ -612,7 +633,19 @@ private fun FullscreenPlayerView(
                     onClick = onToggleFullscreen,
                     modifier = Modifier
                         .focusRequester(exitFullscreenRequester)
-                        .focusProperties { left = fsPlayPauseRequester },
+                        .focusProperties { left = fsPlayPauseRequester }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                interactionTick++
+                                try {
+                                    fsPlayPauseRequester.requestFocus()
+                                } catch (_: Exception) {
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        },
                     accentFillWhenFocused = true,
                     cornerRadius = 10.dp,
                     normalColor = BalkanColors.SecondaryBackground.copy(alpha = 0.85f),
