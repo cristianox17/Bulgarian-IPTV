@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
         observePersistence()
         setupBackNavigation()
         refreshPlaylist(forceRefresh = false)
+        lifecycleScope.launch { AppUpdater.cleanupOldUpdates(applicationContext) }
         checkForStartupUpdate()
 
         setContent {

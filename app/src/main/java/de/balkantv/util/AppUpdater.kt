@@ -182,6 +182,19 @@ object AppUpdater {
         }
     }
 
+    /**
+     * Deletes any leftover update APK files from the app's cache directory
+     * so Fire TV storage is freed immediately after an update is installed.
+     */
+    suspend fun cleanupOldUpdates(context: Context) = withContext(Dispatchers.IO) {
+        cleanupUpdatesDirectory(File(context.cacheDir, "updates"))
+    }
+
+    internal fun cleanupUpdatesDirectory(updatesDir: File): Boolean {
+        if (!updatesDir.exists()) return true
+        return updatesDir.deleteRecursively()
+    }
+
     internal fun isNewerVersion(candidate: String, current: String): Boolean {
         val candParts = candidate.split(".").map { it.toIntOrNull() ?: 0 }
         val currParts = current.split(".").map { it.toIntOrNull() ?: 0 }
