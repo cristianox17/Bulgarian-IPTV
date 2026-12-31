@@ -1,5 +1,8 @@
 # Balkan TV – Android TV & Amazon Fire TV IPTV-Player
 
+> [!NOTE]
+> **KI-Hinweis:** Dieses Projekt (Architektur, Kotlin-Quellcode, TV-Benutzeroberfläche, Gradle-Konfiguration, Tests und Dokumentation) wurde mithilfe von **Künstlicher Intelligenz (Google Antigravity)** nach den Anforderungen, Ideen und Praxistests des Repository-Inhabers erstellt und iterativ weiterentwickelt.
+
 **Balkan TV** ist eine schlanke, werbefreie Android-TV- und Amazon-Fire-TV-Anwendung in deutscher Sprache, die speziell für den **Amazon Fire TV Stick 4K** und die Bedienung per Fernbedienung (D-Pad) entwickelt wurde.
 
 Die App konzentriert sich ausschließlich auf **bulgarische Fernsehsender** und kombiniert zwei offizielle Quellen:
