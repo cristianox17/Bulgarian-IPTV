@@ -19,6 +19,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import de.balkantv.model.Channel
 import de.balkantv.util.NetworkUtils
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +50,7 @@ data class PlayerUiState(
 /**
  * Manages AndroidX Media3 ExoPlayer lifecycle, FFmpeg software audio decoding
  * (for MP2 / AC-3 / E-AC-3 Bulgarian DVB-IPTV streams), per-channel HTTP headers,
- * live-window recovery, buffering, and German error reporting.
+ * live-window recovery, MPEG-TS buffering, and German error reporting.
  */
 @OptIn(UnstableApi::class)
 class IPTVPlayerManager(context: Context) {
@@ -58,7 +61,7 @@ class IPTVPlayerManager(context: Context) {
 
     private var autoRetryEnabled: Boolean = true
     private var autoRetryAttempts: Int = 0
-    private val maxAutoRetries = 2
+    private val maxAutoRetries = 4
 
     private val renderersFactory = DefaultRenderersFactory(appContext)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -66,10 +69,10 @@ class IPTVPlayerManager(context: Context) {
 
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
-            15_000, // minBufferMs
-            60_000, // maxBufferMs
-            2_000,  // bufferForPlaybackMs
-            4_000   // bufferForPlaybackAfterRebufferMs
+            20_000, // minBufferMs
+            90_000, // maxBufferMs
+            5_000,  // bufferForPlaybackMs (smooths unstable Astra/MPEG-TS relays)
+            6_000   // bufferForPlaybackAfterRebufferMs
         )
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
@@ -248,7 +251,7 @@ class IPTVPlayerManager(context: Context) {
         }
 
         try {
-            val dataSourceFactory = OkHttpDataSource.Factory(NetworkUtils.httpClient)
+            val dataSourceFactory = OkHttpDataSource.Factory(NetworkUtils.streamingHttpClient)
                 .setUserAgent(channel.userAgent ?: NetworkUtils.DEFAULT_USER_AGENT)
 
             if (!channel.referrer.isNullOrBlank()) {
@@ -257,7 +260,14 @@ class IPTVPlayerManager(context: Context) {
                 )
             }
 
-            val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            val extractorsFactory = DefaultExtractorsFactory()
+                .setTsExtractorFlags(
+                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                )
+                .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 2)
+
+            val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
                 .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
 
             val mediaItemBuilder = MediaItem.Builder()

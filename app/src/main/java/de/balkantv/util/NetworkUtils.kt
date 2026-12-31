@@ -14,7 +14,7 @@ object NetworkUtils {
         "Mozilla/5.0 (Linux; Android 11; AFTMM) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     /**
-     * Shared OkHttpClient using standard system TLS/SSL verification (never disables SSL checks).
+     * Shared OkHttpClient for short API/playlist requests (standard system TLS/SSL verification).
      */
     val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -22,6 +22,23 @@ object NetworkUtils {
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    /**
+     * Dedicated OkHttpClient for live IPTV playback.
+     * Uses callTimeout = 0 (unlimited) so endless progressive MPEG-TS streams
+     * (e.g. Astra relays) are not forcibly closed after 30 seconds.
+     */
+    val streamingHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
