@@ -160,7 +160,7 @@ class NovaActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }
         val errorHint = TextView(this).apply {
-            text = "Bitte prüfe deine Verbindung oder öffne nova.bg/live im Fire TV Browser (Amazon Silk). Hinweis: NOVA kann außerhalb Bulgariens regional eingeschränkt sein."
+            text = "Bitte prüfe deine Verbindung oder öffne play.nova.bg/live/nova-play im Fire TV Browser (Amazon Silk). Hinweis: Einzelne Sendungen können rechtlich oder regional eingeschränkt sein."
             setTextColor(textSecondary)
             textSize = 14f
             gravity = Gravity.CENTER
@@ -364,7 +364,12 @@ class NovaActivity : ComponentActivity() {
         val script = """
             (function() {
                 try {
-                    var consentSelectors = ['#didomi-notice-agree-button', 'button[mode="primary"]', '.qc-cmp2-summary-buttons button:last-child'];
+                    var consentSelectors = [
+                        '#didomi-notice-agree-button',
+                        '#onetrust-accept-btn-handler',
+                        'button[mode="primary"]',
+                        '.qc-cmp2-summary-buttons button:last-child'
+                    ];
                     consentSelectors.forEach(function(sel) {
                         var btn = document.querySelector(sel);
                         if (btn) { try { btn.click(); } catch (e) {} }
@@ -375,11 +380,16 @@ class NovaActivity : ComponentActivity() {
                         style.id = styleId;
                         style.textContent = [
                             'html, body { margin: 0 !important; padding: 0 !important; background: #000 !important; overflow: hidden !important; width: 100vw !important; height: 100vh !important; }',
-                            'header, footer, nav, .leaderboard-mobile, [itemtype*="WPAdBlock"], [id*="didomi"], [class*="didomi"], [class*="qc-cmp"] { display: none !important; visibility: hidden !important; pointer-events: none !important; }',
-                            '[itemprop="video"], .embed-responsive-16by9 { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 2147483646 !important; background: #000 !important; }',
-                            'iframe[title="На живо"], iframe[src*="cdn.bg/live"], [itemprop="video"] iframe { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important; pointer-events: auto !important; }'
+                            'header, footer, nav, #mobile-header, [data-testid="tabs-container-testId"], .main-content, .horizontal-list-container, .leaderboard-mobile, [itemtype*="WPAdBlock"], [id*="didomi"], [class*="didomi"], [class*="qc-cmp"], #onetrust-consent-sdk { display: none !important; visibility: hidden !important; pointer-events: none !important; }',
+                            '[data-testid="linear-container-testId"], .live-player-container, .video-player-wrapper, [itemprop="video"], .embed-responsive-16by9 { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; padding: 0 !important; margin: 0 !important; z-index: 2147483646 !important; background: #000 !important; }',
+                            '.video-player-wrapper video, .live-player-container video, iframe[title="На живо"], iframe[src*="cdn.bg/live"], [itemprop="video"] iframe { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important; pointer-events: auto !important; }'
                         ].join('\n');
                         document.head.appendChild(style);
+                    }
+                    // Attempt legitimate HTML5 play if a <video> element is already mounted
+                    var video = document.querySelector('.video-player-wrapper video, .live-player-container video, video');
+                    if (video && video.paused) {
+                        try { video.play(); } catch (e) {}
                     }
                 } catch (e) {}
             })();

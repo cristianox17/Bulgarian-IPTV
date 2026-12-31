@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit
 object NetworkUtils {
 
     const val BULGARIA_PLAYLIST_URL = "https://iptv-org.github.io/iptv/countries/bg.m3u"
-    const val NOVA_LIVE_URL = "https://nova.bg/live"
+    const val NOVA_LIVE_URL = "https://play.nova.bg/live/nova-play"
     const val DEFAULT_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 11; AFTMM) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
