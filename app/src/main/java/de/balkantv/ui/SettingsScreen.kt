@@ -43,7 +43,8 @@ fun SettingsScreen(
     onClearFavorites: () -> Unit,
     onCheckForUpdate: () -> Unit,
     onToggleAutoPlayLast: (Boolean) -> Unit,
-    onToggleAutoRetry: (Boolean) -> Unit
+    onToggleAutoRetry: (Boolean) -> Unit,
+    onToggleUpscaler: (Boolean) -> Unit
 ) {
     val scrollState = rememberScrollState()
     val formattedTime = lastUpdatedMillis?.let {
@@ -144,6 +145,14 @@ fun SettingsScreen(
                     description = "Versucht bei einem Stream-Abbruch einmalig automatisch neu zu verbinden.",
                     enabled = playbackSettings.autoRetryOnError,
                     onToggle = { onToggleAutoRetry(!playbackSettings.autoRetryOnError) },
+                    modifier = Modifier.weight(1f)
+                )
+
+                SettingsToggleCard(
+                    title = "CAS-Upscaling (Schärfe)",
+                    description = "Schärft SD-/HD-Live-Sender der M3U-Liste per OpenGL-Shader für 4K-TVs nach.",
+                    enabled = playbackSettings.upscalerEnabled,
+                    onToggle = { onToggleUpscaler(!playbackSettings.upscalerEnabled) },
                     modifier = Modifier.weight(1f)
                 )
             }

@@ -12,8 +12,8 @@ android {
         applicationId = "de.balkantv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -77,6 +77,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
+    implementation("androidx.media3:media3-effect:$media3Version")
     // FFmpeg audio decoder extension (decodes MP2, AC-3, E-AC-3, DTS, AAC, MP3 on Fire TV)
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 

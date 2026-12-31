@@ -209,7 +209,7 @@ class NovaActivity : ComponentActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         val subtitleView = TextView(this).apply {
-            text = "OK = Start/Play · Hoch/Menü = Leiste · Zurück = Startseite"
+            text = "OK = Start/Play · >> / Rechts = Werbung überspringen · Hoch/Menü = Leiste · Zurück = Startseite"
             setTextColor(textSecondary)
             textSize = 12f
         }
@@ -217,6 +217,13 @@ class NovaActivity : ComponentActivity() {
         titleContainer.addView(subtitleView)
         topBar.addView(titleContainer)
 
+        val skipAdButton = createTvButton("Werbung überspringen", cardColor, accentGreen, textPrimary).apply {
+            setOnClickListener {
+                topBar.visibility = View.GONE
+                webView.requestFocus()
+                mainHandler.postDelayed({ triggerSkipAdTap() }, 120L)
+            }
+        }
         backButton = createTvButton("← Startseite", cardColor, accentGreen, textPrimary).apply {
             setOnClickListener { finish() }
         }
@@ -226,6 +233,7 @@ class NovaActivity : ComponentActivity() {
         openBrowserButton = createTvButton("Im Browser öffnen", cardColor, accentGreen, textPrimary).apply {
             setOnClickListener { openInExternalBrowser() }
         }
+        topBar.addView(skipAdButton)
         topBar.addView(backButton)
         topBar.addView(reloadButton)
         topBar.addView(openBrowserButton)
@@ -400,15 +408,32 @@ class NovaActivity : ComponentActivity() {
     }
 
     private fun simulateCenterTapOnWebView() {
-        val cx = webView.width / 2f
-        val cy = webView.height / 2f
-        if (cx <= 0f || cy <= 0f) return
+        tapWebViewAt(0.5f, 0.5f)
+    }
+
+    /**
+     * Triggers a synthetic touchscreen tap on the bottom-left skip-ad button area
+     * of the official NOVA player (safe with cross-origin IMA iframes and avoids
+     * triggering ad-blocker detection).
+     */
+    private fun triggerSkipAdTap() {
+        Toast.makeText(this, "Werbung überspringen …", Toast.LENGTH_SHORT).show()
+        tapWebViewAt(0.11f, 0.87f)
+        mainHandler.postDelayed({
+            tapWebViewAt(0.09f, 0.90f)
+        }, 120L)
+    }
+
+    private fun tapWebViewAt(xFraction: Float, yFraction: Float) {
+        val x = webView.width * xFraction
+        val y = webView.height * yFraction
+        if (x <= 0f || y <= 0f) return
         webView.requestFocus()
         val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0).apply {
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
-        val up = MotionEvent.obtain(downTime, downTime + 60, MotionEvent.ACTION_UP, cx, cy, 0).apply {
+        val up = MotionEvent.obtain(downTime, downTime + 60, MotionEvent.ACTION_UP, x, y, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
         webView.dispatchTouchEvent(down)
@@ -431,6 +456,14 @@ class NovaActivity : ComponentActivity() {
                 if (topBar.visibility == View.VISIBLE && errorOverlay.visibility != View.VISIBLE) {
                     topBar.visibility = View.GONE
                     webView.requestFocus()
+                    return true
+                }
+            }
+
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (topBar.visibility != View.VISIBLE && errorOverlay.visibility != View.VISIBLE) {
+                    triggerSkipAdTap()
                     return true
                 }
             }

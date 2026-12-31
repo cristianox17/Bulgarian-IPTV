@@ -8,8 +8,35 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import de.balkantv.data.FavoritesRepository
 import de.balkantv.data.PlaybackSettings
@@ -18,10 +45,12 @@ import de.balkantv.player.IPTVPlayerManager
 import de.balkantv.playlist.PlaylistRepository
 import de.balkantv.playlist.PlaylistResult
 import de.balkantv.ui.AppSection
+import de.balkantv.ui.BalkanColors
 import de.balkantv.ui.BalkanTvTheme
 import de.balkantv.ui.ChannelScreen
 import de.balkantv.ui.HomeScreen
 import de.balkantv.ui.SettingsScreen
+import de.balkantv.ui.TvFocusableSurface
 import de.balkantv.util.AppUpdater
 import de.balkantv.util.UpdateCheckResult
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +64,8 @@ data class MainUiState(
     val channels: List<Channel> = emptyList(),
     val isLoadingPlaylist: Boolean = false,
     val isCheckingUpdate: Boolean = false,
+    val pendingUpdate: UpdateCheckResult.UpdateAvailable? = null,
+    val updateDialogStatus: String? = null,
     val playlistError: String? = null,
     val lastUpdatedMillis: Long? = null,
     val isFullscreen: Boolean = false,
@@ -69,6 +100,7 @@ class MainActivity : ComponentActivity() {
         observePersistence()
         setupBackNavigation()
         refreshPlaylist(forceRefresh = false)
+        checkForStartupUpdate()
 
         setContent {
             BalkanTvTheme {
@@ -77,104 +109,136 @@ class MainActivity : ComponentActivity() {
                 val playbackSettings by _playbackSettings.collectAsState()
                 val playerState by playerManager.uiState.collectAsState()
 
-                when (state.currentSection) {
-                    AppSection.HOME -> {
-                        HomeScreen(
-                            channels = state.channels,
-                            favoriteUrls = favorites,
-                            isLoadingPlaylist = state.isLoadingPlaylist,
-                            playlistError = state.playlistError,
-                            onNavigate = ::navigateTo,
-                            onOpenNovaLive = ::openNovaLive,
-                            onSelectChannel = { channel ->
-                                navigateTo(AppSection.LIVE_TV)
-                                playChannel(channel)
-                            },
-                            onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
-                        )
-                    }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when (state.currentSection) {
+                        AppSection.HOME -> {
+                            HomeScreen(
+                                channels = state.channels,
+                                favoriteUrls = favorites,
+                                isLoadingPlaylist = state.isLoadingPlaylist,
+                                playlistError = state.playlistError,
+                                onNavigate = ::navigateTo,
+                                onOpenNovaLive = ::openNovaLive,
+                                onSelectChannel = { channel ->
+                                    navigateTo(AppSection.LIVE_TV)
+                                    playChannel(channel)
+                                },
+                                onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
+                            )
+                        }
 
-                    AppSection.LIVE_TV -> {
-                        ChannelScreen(
-                            section = AppSection.LIVE_TV,
-                            channels = state.channels,
-                            favoriteUrls = favorites,
-                            isLoadingPlaylist = state.isLoadingPlaylist,
-                            playlistError = state.playlistError,
-                            playerState = playerState,
-                            exoPlayer = playerManager.exoPlayer,
-                            isFullscreen = state.isFullscreen,
-                            onNavigate = ::navigateTo,
-                            onSelectChannel = ::playChannel,
-                            onTogglePlayPause = { playerManager.togglePlayPause() },
-                            onRetryPlayback = { playerManager.retry() },
-                            onToggleFavorite = ::toggleFavorite,
-                            onToggleFullscreen = ::toggleFullscreen,
-                            onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
-                        )
-                    }
+                        AppSection.LIVE_TV -> {
+                            ChannelScreen(
+                                section = AppSection.LIVE_TV,
+                                channels = state.channels,
+                                favoriteUrls = favorites,
+                                isLoadingPlaylist = state.isLoadingPlaylist,
+                                playlistError = state.playlistError,
+                                playerState = playerState,
+                                exoPlayer = playerManager.exoPlayer,
+                                isFullscreen = state.isFullscreen,
+                                onNavigate = ::navigateTo,
+                                onSelectChannel = ::playChannel,
+                                onTogglePlayPause = { playerManager.togglePlayPause() },
+                                onRetryPlayback = { playerManager.retry() },
+                                onToggleFavorite = ::toggleFavorite,
+                                onToggleFullscreen = ::toggleFullscreen,
+                                onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
+                            )
+                        }
 
-                    AppSection.FAVORITES -> {
-                        val favoriteChannels = state.channels.filter { it.streamUrl in favorites }
-                        ChannelScreen(
-                            section = AppSection.FAVORITES,
-                            channels = favoriteChannels,
-                            favoriteUrls = favorites,
-                            isLoadingPlaylist = state.isLoadingPlaylist,
-                            playlistError = state.playlistError,
-                            playerState = playerState,
-                            exoPlayer = playerManager.exoPlayer,
-                            isFullscreen = state.isFullscreen,
-                            onNavigate = ::navigateTo,
-                            onSelectChannel = ::playChannel,
-                            onTogglePlayPause = { playerManager.togglePlayPause() },
-                            onRetryPlayback = { playerManager.retry() },
-                            onToggleFavorite = ::toggleFavorite,
-                            onToggleFullscreen = ::toggleFullscreen,
-                            onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
-                        )
-                    }
+                        AppSection.FAVORITES -> {
+                            val favoriteChannels = state.channels.filter { it.streamUrl in favorites }
+                            ChannelScreen(
+                                section = AppSection.FAVORITES,
+                                channels = favoriteChannels,
+                                favoriteUrls = favorites,
+                                isLoadingPlaylist = state.isLoadingPlaylist,
+                                playlistError = state.playlistError,
+                                playerState = playerState,
+                                exoPlayer = playerManager.exoPlayer,
+                                isFullscreen = state.isFullscreen,
+                                onNavigate = ::navigateTo,
+                                onSelectChannel = ::playChannel,
+                                onTogglePlayPause = { playerManager.togglePlayPause() },
+                                onRetryPlayback = { playerManager.retry() },
+                                onToggleFavorite = ::toggleFavorite,
+                                onToggleFullscreen = ::toggleFullscreen,
+                                onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
+                            )
+                        }
 
-                    AppSection.SETTINGS -> {
-                        SettingsScreen(
-                            channelCount = state.channels.size,
-                            favoriteCount = favorites.size,
-                            lastUpdatedMillis = state.lastUpdatedMillis,
-                            isLoadingPlaylist = state.isLoadingPlaylist,
-                            isCheckingUpdate = state.isCheckingUpdate,
-                            statusBanner = state.settingsStatusBanner,
-                            playbackSettings = playbackSettings,
-                            onNavigate = ::navigateTo,
-                            onRefreshPlaylist = { refreshPlaylist(forceRefresh = true, showBanner = true) },
-                            onClearFavorites = ::clearFavorites,
-                            onCheckForUpdate = ::checkAndInstallUpdate,
-                            onToggleAutoPlayLast = { enabled ->
-                                lifecycleScope.launch {
-                                    favoritesRepository.setAutoPlayLastChannel(enabled)
+                        AppSection.SETTINGS -> {
+                            SettingsScreen(
+                                channelCount = state.channels.size,
+                                favoriteCount = favorites.size,
+                                lastUpdatedMillis = state.lastUpdatedMillis,
+                                isLoadingPlaylist = state.isLoadingPlaylist,
+                                isCheckingUpdate = state.isCheckingUpdate,
+                                statusBanner = state.settingsStatusBanner,
+                                playbackSettings = playbackSettings,
+                                onNavigate = ::navigateTo,
+                                onRefreshPlaylist = { refreshPlaylist(forceRefresh = true, showBanner = true) },
+                                onClearFavorites = ::clearFavorites,
+                                onCheckForUpdate = ::checkAndInstallUpdate,
+                                onToggleAutoPlayLast = { enabled ->
+                                    lifecycleScope.launch {
+                                        favoritesRepository.setAutoPlayLastChannel(enabled)
+                                    }
+                                },
+                                onToggleAutoRetry = { enabled ->
+                                    lifecycleScope.launch {
+                                        favoritesRepository.setAutoRetryOnError(enabled)
+                                    }
+                                },
+                                onToggleUpscaler = { enabled ->
+                                    lifecycleScope.launch {
+                                        favoritesRepository.setUpscalerEnabled(enabled)
+                                        _uiState.update {
+                                            it.copy(
+                                                settingsStatusBanner = if (enabled) {
+                                                    "CAS-Upscaling aktiviert (gilt ab dem nächsten Senderstart)."
+                                                } else {
+                                                    "CAS-Upscaling deaktiviert."
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
-                            },
-                            onToggleAutoRetry = { enabled ->
-                                lifecycleScope.launch {
-                                    favoritesRepository.setAutoRetryOnError(enabled)
+                            )
+                        }
+
+                        AppSection.NOVA_LIVE -> {
+                            HomeScreen(
+                                channels = state.channels,
+                                favoriteUrls = favorites,
+                                isLoadingPlaylist = state.isLoadingPlaylist,
+                                playlistError = state.playlistError,
+                                onNavigate = ::navigateTo,
+                                onOpenNovaLive = ::openNovaLive,
+                                onSelectChannel = { channel ->
+                                    navigateTo(AppSection.LIVE_TV)
+                                    playChannel(channel)
+                                },
+                                onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
+                            )
+                        }
+                    }
+
+                    state.pendingUpdate?.let { availableUpdate ->
+                        UpdatePromptOverlay(
+                            update = availableUpdate,
+                            statusText = state.updateDialogStatus,
+                            isDownloading = state.isCheckingUpdate,
+                            onConfirmUpdate = { installUpdateFromDialog(availableUpdate) },
+                            onDismiss = {
+                                _uiState.update {
+                                    it.copy(
+                                        pendingUpdate = null,
+                                        updateDialogStatus = null
+                                    )
                                 }
                             }
-                        )
-                    }
-
-                    AppSection.NOVA_LIVE -> {
-                        // Handled via dedicated NovaActivity; fallback renders HomeScreen
-                        HomeScreen(
-                            channels = state.channels,
-                            favoriteUrls = favorites,
-                            isLoadingPlaylist = state.isLoadingPlaylist,
-                            playlistError = state.playlistError,
-                            onNavigate = ::navigateTo,
-                            onOpenNovaLive = ::openNovaLive,
-                            onSelectChannel = { channel ->
-                                navigateTo(AppSection.LIVE_TV)
-                                playChannel(channel)
-                            },
-                            onRefreshPlaylist = { refreshPlaylist(forceRefresh = true) }
                         )
                     }
                 }
@@ -192,6 +256,61 @@ class MainActivity : ComponentActivity() {
             favoritesRepository.playbackSettings.collect { settings ->
                 _playbackSettings.value = settings
                 playerManager.setAutoRetryEnabled(settings.autoRetryOnError)
+                playerManager.setUpscalerEnabled(settings.upscalerEnabled)
+            }
+        }
+    }
+
+    private fun checkForStartupUpdate() {
+        lifecycleScope.launch {
+            when (val check = AppUpdater.checkForUpdate()) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update {
+                        it.copy(
+                            pendingUpdate = check,
+                            updateDialogStatus = null
+                        )
+                    }
+                }
+
+                is UpdateCheckResult.UpToDate,
+                is UpdateCheckResult.Error -> Unit
+            }
+        }
+    }
+
+    private fun installUpdateFromDialog(update: UpdateCheckResult.UpdateAvailable) {
+        if (_uiState.value.isCheckingUpdate) return
+        lifecycleScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    updateDialogStatus = "Update v${update.latestVersion} wird heruntergeladen …"
+                )
+            }
+            val result = AppUpdater.downloadAndInstall(
+                context = this@MainActivity,
+                apkUrl = update.apkDownloadUrl,
+                onProgress = { pct ->
+                    _uiState.update {
+                        it.copy(updateDialogStatus = "Update v${update.latestVersion} wird heruntergeladen ($pct %) …")
+                    }
+                }
+            )
+            result.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        updateDialogStatus = "Download fertig – bitte Installation bestätigen."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        updateDialogStatus = err.message ?: "Update konnte nicht installiert werden."
+                    )
+                }
             }
         }
     }
@@ -288,34 +407,11 @@ class MainActivity : ComponentActivity() {
                 is UpdateCheckResult.UpdateAvailable -> {
                     _uiState.update {
                         it.copy(
-                            settingsStatusBanner = "Neue Version v${check.latestVersion} gefunden – Download läuft …"
+                            isCheckingUpdate = false,
+                            pendingUpdate = check,
+                            updateDialogStatus = null,
+                            settingsStatusBanner = "Neue Version v${check.latestVersion} verfügbar!"
                         )
-                    }
-                    val installResult = AppUpdater.downloadAndInstall(
-                        context = this@MainActivity,
-                        apkUrl = check.apkDownloadUrl,
-                        onProgress = { pct ->
-                            _uiState.update {
-                                it.copy(
-                                    settingsStatusBanner = "Update v${check.latestVersion} wird heruntergeladen ($pct %) …"
-                                )
-                            }
-                        }
-                    )
-                    installResult.onSuccess {
-                        _uiState.update {
-                            it.copy(
-                                isCheckingUpdate = false,
-                                settingsStatusBanner = "Update v${check.latestVersion} heruntergeladen – bitte Installation bestätigen."
-                            )
-                        }
-                    }.onFailure { err ->
-                        _uiState.update {
-                            it.copy(
-                                isCheckingUpdate = false,
-                                settingsStatusBanner = err.message ?: "Update konnte nicht installiert werden."
-                            )
-                        }
                     }
                 }
             }
@@ -371,6 +467,12 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 val state = _uiState.value
                 when {
+                    state.pendingUpdate != null && !state.isCheckingUpdate -> {
+                        _uiState.update {
+                            it.copy(pendingUpdate = null, updateDialogStatus = null)
+                        }
+                    }
+
                     state.isFullscreen -> {
                         _uiState.update { it.copy(isFullscreen = false) }
                     }
@@ -436,5 +538,121 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         playerManager.release()
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun UpdatePromptOverlay(
+    update: UpdateCheckResult.UpdateAvailable,
+    statusText: String?,
+    isDownloading: Boolean,
+    onConfirmUpdate: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val confirmRequester = remember { FocusRequester() }
+    val laterRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        try {
+            confirmRequester.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.78f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.65f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(BalkanColors.SecondaryBackground)
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "UPDATE VERFÜGBAR",
+                color = BalkanColors.AccentGreen,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.4.sp
+            )
+            Text(
+                text = "Balkan TV v${update.latestVersion} installieren?",
+                color = BalkanColors.TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "Installierte Version: v${BuildConfig.VERSION_NAME}. Die App wird direkt aktualisiert – deine Favoriten und Einstellungen bleiben erhalten.",
+                color = BalkanColors.TextSecondary,
+                fontSize = 15.sp
+            )
+
+            if (!statusText.isNullOrBlank()) {
+                Text(
+                    text = statusText,
+                    color = BalkanColors.AccentGreen,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BalkanColors.AccentGreenDark)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TvFocusableSurface(
+                    onClick = { if (!isDownloading) onConfirmUpdate() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(confirmRequester)
+                        .focusProperties { right = laterRequester },
+                    accentFillWhenFocused = true,
+                    cornerRadius = 12.dp,
+                    normalColor = BalkanColors.AccentGreenDark,
+                    contentPadding = PaddingValues(vertical = 14.dp, horizontal = 18.dp)
+                ) { isFocused ->
+                    Text(
+                        text = if (isDownloading) "Lädt herunter …" else "Jetzt aktualisieren",
+                        color = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+
+                TvFocusableSurface(
+                    onClick = { if (!isDownloading) onDismiss() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(laterRequester)
+                        .focusProperties { left = confirmRequester },
+                    accentFillWhenFocused = true,
+                    cornerRadius = 12.dp,
+                    normalColor = BalkanColors.Card,
+                    contentPadding = PaddingValues(vertical = 14.dp, horizontal = 18.dp)
+                ) { isFocused ->
+                    Text(
+                        text = "Später",
+                        color = if (isFocused) BalkanColors.Background else BalkanColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
+        }
     }
 }
